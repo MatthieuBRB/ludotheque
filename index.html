@@ -559,7 +559,12 @@ fetch("data/site.json", {cache:"no-cache"})
 function parseData(D){
   const cell = x => (x && typeof x==="object") ? (x.number ?? x.date ?? x.text ?? x.shown ?? null) : x;
   const blank = v => v==null || v==="";
-  const rowsList = o => Object.keys(o||{}).map(Number).sort((a,b)=>a-b).map(k=>(o[k]||[]).map(cell));
+  /* Textes tenus à jour chaque nuit (site.json « live ») : notes des joueurs et heures citées. */
+  const LW = (D.live && D.live.why && typeof D.live.why==="object") ? D.live.why : {};
+  const LH = (D.live && D.live.hours && typeof D.live.hours==="object") ? D.live.hours : {};
+  const fresh = x => (typeof x==="string" && typeof LW[x]==="string") ? LW[x] : x;
+  const hrs = (n, who) => { const v = LH[n] && LH[n][who]; return typeof v==="number" && v>=0 ? v : undefined; };
+  const rowsList = o => Object.keys(o||{}).map(Number).sort((a,b)=>a-b).map(k=>(o[k]||[]).map(cell).map(fresh));
   const num = v => typeof v==="number" ? v : (blank(v) ? null : (parseFloat(String(v).replace(",",".").replace(/[^\d.-]/g,"")) || 0));
   function blocks(o){
     const rows = rowsList(o), out = [];
@@ -594,8 +599,9 @@ function parseData(D){
                 ["reed",/reedhart/i,"Toi et ReedHart",["me","reed"],"Eranex ne les a pas, mais peut rejoindre les gratuits."]];
   const COMMON = blocks(S.common).map(b=>{
     const k = KEYS.find(k=>k[1].test(b.title)) || ["autre",null,b.title,["me"],""];
-    return {key:k[0], title:k[2], people:k[3], note:k[4], games:b.items.filter(r=>r[1]!=="Exclu" && r[1]!=="Pas intéressé").map(r=>[String(r[0]), r[2]||"", num(r[3])||0,
-      blank(r[4])?null:num(r[4]), /gratuit/i.test(r[5]||""), r[1]||null])};
+    return {key:k[0], title:k[2], people:k[3], note:k[4], games:b.items.filter(r=>r[1]!=="Exclu" && r[1]!=="Pas intéressé").map(r=>{
+      const n = String(r[0]), me = hrs(n,"me"), rh = blank(r[4]) ? null : (hrs(n,"reed") ?? num(r[4]));
+      return [n, r[2]||"", me ?? (num(r[3])||0), rh, /gratuit/i.test(r[5]||""), r[1]||null]; })};
   }).filter(g=>g.games.length);
   const buyBlock = blocks(S.buy)[0];
   const pCol = buyBlock ? buyBlock.header.findIndex(x=>/^joueurs/i.test(String(x||""))) : -1;
@@ -609,7 +615,8 @@ function parseData(D){
     if(kind==="buy"){ const m = b.title.match(/du ([^)]+)\)/); if(m) PRICE_DATE = m[1]; }
     b.items.forEach(r=>{
       const [n,st,genre,v,why] = [String(r[0]), r[1]||null, r[2]||"", r[3], r[4]||""];
-      if(kind==="owned") SOLO_OWNED.push([n, genre, v, why, st]);
+      const me = hrs(n,"me");
+      if(kind==="owned") SOLO_OWNED.push([n, genre, me===undefined ? v : (me>0 ? me : "Jamais lancé"), why, st]);
       else { const [pr, w2, deal] = priced(n, num(v), why); (kind==="change"?SOLO_CHANGE:SOLO_BUY).push([n, genre, pr, w2, deal, st]); }
     });
   });
@@ -620,7 +627,9 @@ function parseData(D){
     b.items.forEach(r=>{
       const yes = v => /^oui$/i.test(String(v||"").trim());
       const [pr, why, deal] = owned ? [r[5], r[6]||"", null] : priced(String(r[0]), num(r[5]), r[6]||"");
-      const row = [String(r[0]), r[2]||"", yes(r[3]), yes(r[4]) ? "oui" : /remote/i.test(String(r[4]||"")) ? "remote" : null, pr, why, r[1]||null, deal];
+      const me = owned ? hrs(String(r[0]),"me") : undefined;
+      const row = [String(r[0]), r[2]||"", yes(r[3]), yes(r[4]) ? "oui" : /remote/i.test(String(r[4]||"")) ? "remote" : null,
+        me===undefined ? pr : (me>0 ? me : "Jamais lancé"), why, r[1]||null, deal];
       (owned ? COUPLE_OWNED : COUPLE_BUY).push(row);
     });
   });

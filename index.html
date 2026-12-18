@@ -369,7 +369,7 @@ footer a{text-underline-offset:3px}
   <section class="sec" aria-labelledby="h-buy">
     <div class="sec-head">
       <h2 id="h-buy">Prochain jeu de groupe</h2><span class="count" id="buy-count"></span>
-      <span class="aside">Prix Steam par personne</span>
+      <span class="aside" id="buy-date">Prix Steam par personne</span>
     </div>
     <div class="subbar">
       <div class="players"><span id="lbl-n">Vous êtes combien ?</span>
@@ -579,6 +579,16 @@ function parseData(D){
     return out;
   }
   const S = D.sheets || {};
+  /* Prix Steam du jour relevés chaque nuit (site.json « prices ») : ils remplacent ceux des tableaux,
+     et l'ancienne mention de promo du texte (« -75 % pendant les soldes ») est retirée. */
+  const P = (D.prices && typeof D.prices==="object") ? D.prices : {};
+  const live = n => { const v = P[n]; return Array.isArray(v) && typeof v[0]==="number" && v[0]>=0
+    ? {price:v[0], deal: Number.isInteger(v[1]) && v[1]>0 && v[1]<100 ? `-${v[1]} %` : null} : null; };
+  const STALE = /\s*-\s?\d+\s?% pendant les soldes\.?/gi;
+  const dealIn = t => (String(t||"").match(/-\s?\d+\s?%/)||[])[0] || null;
+  const priced = (n, price, why) => { const L = live(n);
+    return L ? [L.price, String(why||"").replace(STALE,"").trim(), L.deal] : [price, why, dealIn(why)]; };
+  const LIVE_DATE = Object.keys(P).length && /^\d{4}-\d\d-\d\d$/.test(D.prices_date||"") ? D.prices_date : null;
   const KEYS = [["all",/communs|tous/i,"Tous les trois",["me","reed","eranex"],"Les heures d'Eranex sont masquées."],
                 ["eranex",/eranex/i,"Toi et Eranex",["me","eranex"],"ReedHart ne les a pas."],
                 ["reed",/reedhart/i,"Toi et ReedHart",["me","reed"],"Eranex ne les a pas, mais peut rejoindre les gratuits."]];
@@ -591,7 +601,8 @@ function parseData(D){
   const pCol = buyBlock ? buyBlock.header.findIndex(x=>/^joueurs/i.test(String(x||""))) : -1;
   const players = r => { const v = pCol>=0 ? num(r[pCol]) : null; if(v) return v;
     const m = String(r[5]||"").match(/(?:à|jusqu'à|pour)\s*(\d+)\s*(?:joueurs|en ligne)?/i) || String(r[2]||"").match(/(\d+)\s*joueurs/i); return m ? +m[1] : null; };
-  const BUY_GROUP = (buyBlock?.items||[]).map(r=>[String(r[0]), r[2]||"", r[3]||"Personne", num(r[4]), r[5]||"", r[1]||null, players(r)]);
+  const BUY_GROUP = (buyBlock?.items||[]).map(r=>{ const [pr, why, deal] = priced(String(r[0]), num(r[4]), r[5]||"");
+    return [String(r[0]), r[2]||"", r[3]||"Personne", pr, why, r[1]||null, players(r), deal]; });
   const SOLO_OWNED=[], SOLO_BUY=[], SOLO_CHANGE=[], SORTED=[]; let PRICE_DATE=null;
   blocks(S.solo).forEach(b=>{
     const kind = /biblioth/i.test(b.title) ? "owned" : /changer/i.test(b.title) ? "change" : /acheter/i.test(b.title) ? "buy" : (b.header[3]==="Ton temps"?"owned":"buy");
@@ -599,7 +610,7 @@ function parseData(D){
     b.items.forEach(r=>{
       const [n,st,genre,v,why] = [String(r[0]), r[1]||null, r[2]||"", r[3], r[4]||""];
       if(kind==="owned") SOLO_OWNED.push([n, genre, v, why, st]);
-      else (kind==="change"?SOLO_CHANGE:SOLO_BUY).push([n, genre, num(v), why, (why.match(/-\s?\d+\s?%/)||[])[0]||null, st]);
+      else { const [pr, w2, deal] = priced(n, num(v), why); (kind==="change"?SOLO_CHANGE:SOLO_BUY).push([n, genre, pr, w2, deal, st]); }
     });
   });
   const COUPLE_OWNED=[], COUPLE_BUY=[]; let COUPLE_DATE=null;
@@ -608,16 +619,18 @@ function parseData(D){
     if(!owned){ const m = b.title.match(/du ([^,)]+)/); if(m) COUPLE_DATE = m[1]; }
     b.items.forEach(r=>{
       const yes = v => /^oui$/i.test(String(v||"").trim());
-      const row = [String(r[0]), r[2]||"", yes(r[3]), yes(r[4]) ? "oui" : /remote/i.test(String(r[4]||"")) ? "remote" : null, owned ? r[5] : num(r[5]), r[6]||"", r[1]||null];
+      const [pr, why, deal] = owned ? [r[5], r[6]||"", null] : priced(String(r[0]), num(r[5]), r[6]||"");
+      const row = [String(r[0]), r[2]||"", yes(r[3]), yes(r[4]) ? "oui" : /remote/i.test(String(r[4]||"")) ? "remote" : null, pr, why, r[1]||null, deal];
       (owned ? COUPLE_OWNED : COUPLE_BUY).push(row);
     });
   });
   (blocks(S.sorted)[0]?.items||[]).forEach(r=>{ if(!SORTED.some(s=>s[0]===r[0])) SORTED.push([String(r[0]), r[1]||null]); });
-  return {COMMON, BUY_GROUP, SOLO_OWNED, SOLO_BUY, SOLO_CHANGE, SORTED, PRICE_DATE, COUPLE_OWNED, COUPLE_BUY, COUPLE_DATE};
+  return {COMMON, BUY_GROUP, SOLO_OWNED, SOLO_BUY, SOLO_CHANGE, SORTED, PRICE_DATE, COUPLE_OWNED, COUPLE_BUY, COUPLE_DATE, LIVE_DATE};
 }
 
 function boot(DATA){
-const {COMMON, BUY_GROUP, SOLO_OWNED, SOLO_BUY, SOLO_CHANGE, SORTED, PRICE_DATE, COUPLE_OWNED, COUPLE_BUY, COUPLE_DATE} = parseData(DATA);
+const {COMMON, BUY_GROUP, SOLO_OWNED, SOLO_BUY, SOLO_CHANGE, SORTED, PRICE_DATE, COUPLE_OWNED, COUPLE_BUY, COUPLE_DATE, LIVE_DATE} = parseData(DATA);
+const dayFr = iso => { const [y,m,d] = iso.split("-").map(Number); return new Date(y, m-1, d).toLocaleDateString("fr-FR", {day:"numeric", month:"long"}); };
 const APP = DATA.app||{}, MCU = DATA.mcu||{}, WX = DATA.wish||{}, COVERS = DATA.cover||{};
 
 /* ===================== OUTILS ===================== */
@@ -747,12 +760,12 @@ function renderGroups(){
 const buyState = {who:"all",sort:"list",n:"all"};
 const hasNedras = who => /nedras/i.test(who||"");
 const dealOf = t => (String(t||"").match(/-\s?\d+\s?%/)||[])[0] || null;
-function buyPick([n,mode,who,price,why,_st,p]){
+function buyPick([n,mode,who,price,why,_st,p,deal]){
   const mine = hasNedras(who);
   const friends = String(who||"").split(/\s*(?:\+|,|et)\s*/).filter(x=>x && !/^(nedras|personne)$/i.test(x));
   const tags = (mine ? `<span class="tag">Dans ta bibliothèque</span>` : "")
     + (friends.length ? `<span class="tag free">${esc(friends.join(" et "))} l'a</span>` : "")
-    + (dealOf(why) ? `<span class="tag deal">${dealOf(why)}</span>` : "");
+    + (deal ? `<span class="tag deal">${esc(deal)}</span>` : "");
   return pick({name:n, kind: p ? `${mode}, jusqu'à ${p} joueurs` : mode, why, tags, owned:mine, mode:"groupe",
     foot: `${price!=null?`<span class="price">${eur.format(price)}</span>`:""}${steamLink(APP[n])}`});
 }
@@ -789,19 +802,19 @@ function renderCouple(){
   let rows = live.filter(r=> coupleState.where==="all" || (coupleState.where==="local" ? r[2] : !!r[3]));
   if(coupleState.sort==="price") rows = [...rows].sort((a,b)=>(a[4]??1e9)-(b[4]??1e9));
   $("#cbuy-count").textContent = plural(rows.length, "idée", "idées");
-  $("#cbuy-list").innerHTML = rows.map(([n,mode,local,online,price,why])=>pick({name:n, kind:mode, why, mode:"couple",
-    tags: howTags(local, online) + (dealOf(why) ? `<span class="tag deal">${dealOf(why)}</span>` : ""),
+  $("#cbuy-list").innerHTML = rows.map(([n,mode,local,online,price,why,_st,deal])=>pick({name:n, kind:mode, why, mode:"couple",
+    tags: howTags(local, online) + (deal ? `<span class="tag deal">${esc(deal)}</span>` : ""),
     foot:`${price!=null?`<span class="price">${eur.format(price)}</span>`:""}${steamLink(APP[n])}`})).join("")
     || `<li class="empty">Aucune idée ne correspond à ce filtre.</li>`;
 }
 $("#f-where").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;coupleState.where=b.dataset.v;setSeg("f-where",coupleState.where);renderCouple();});
 $("#couple-sort").addEventListener("change",e=>{coupleState.sort=e.target.value;renderCouple();});
-if(COUPLE_DATE) $("#cbuy-date").textContent = `Prix Steam du ${COUPLE_DATE}, par personne`;
+if(LIVE_DATE || COUPLE_DATE) $("#cbuy-date").textContent = `Prix Steam du ${LIVE_DATE ? dayFr(LIVE_DATE) : COUPLE_DATE}, par personne`;
 
 /* ===================== SOLO ===================== */
 let soloSort = "list";
 const soloBuyPick = ([n,genre,price,why,deal]) => pick({name:n, kind:genre, why, mode:"solo",
-  tags: deal?`<span class="tag deal">${deal}</span>`:"",
+  tags: deal?`<span class="tag deal">${esc(deal)}</span>`:"",
   foot:`${price!=null?`<span class="price">${eur.format(price)}</span>`:""}${steamLink(APP[n])}`});
 function renderSolo(){
   const owned = SOLO_OWNED.filter(r=>!retired(r[0]));
@@ -833,7 +846,8 @@ function renderSolo(){
   fill("#done-list", shelves.fini); fill("#drop-list", shelves.abandon); fill("#out-list", shelves.exclu);
 }
 $("#solo-sort").addEventListener("change",e=>{soloSort=e.target.value;renderSolo();});
-if(PRICE_DATE) $("#soloBuy-date").textContent = `Prix Steam du ${PRICE_DATE}`;
+if(LIVE_DATE || PRICE_DATE) $("#soloBuy-date").textContent = `Prix Steam du ${LIVE_DATE ? dayFr(LIVE_DATE) : PRICE_DATE}`;
+if(LIVE_DATE) $("#buy-date").textContent = `Prix Steam du ${dayFr(LIVE_DATE)}, par personne`;
 if(DATA.generated){ const d=new Date(DATA.generated); if(!isNaN(d)) $("#stamp").textContent = `Mis à jour le ${dLong.format(d)}`; }
 
 /* ===================== EN COURS ===================== */

@@ -316,6 +316,14 @@ footer a{text-underline-offset:3px}
   .tab .n{display:none}
   .menu-pop{left:auto;right:auto}
 }
+.ro{border-bottom:1px solid var(--line-soft);background:var(--surface)}
+.ro-in{max-width:1200px;margin:0 auto;padding:6px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;color:var(--muted)}
+.ro a{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-weight:600;text-decoration:none;white-space:nowrap}
+.ro a:hover{background:var(--hover)}
+.ro a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ro-short{display:none}
+@media (max-width:720px){.ro-in{padding:6px 16px}}
+@media (max-width:480px){.ro-long{display:none}.ro-short{display:inline}}
 </style>
 </head>
 <body>
@@ -332,6 +340,7 @@ footer a{text-underline-offset:3px}
     <span class="stamp" id="stamp"></span>
   </div>
 </header>
+<div class="ro"><div class="ro-in"><span><span class="ro-long">Vitrine en lecture seule</span><span class="ro-short">Lecture seule</span></span><a href="https://claude.ai/artifact/CMwr1wko4AzWzXsRjcx5pX" target="_blank" rel="noopener">Modifier dans Claude <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h7v7M13 3 4 12"/></svg></a></div></div>
 
 <main id="main" tabindex="-1">
 
